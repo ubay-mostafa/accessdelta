@@ -250,13 +250,13 @@ func collectCurrent(id, name string, now time.Time) (model.Snapshot, error) {
 		collector.FileCollector{},
 		collector.SSHCollector{},
 		collector.ShellCollector{},
+		collector.PersistCollector{},
 	}
 	for _, c := range collectors {
 		if err := c.Collect(home, &snap); err != nil {
 			return model.Snapshot{}, fmt.Errorf("collector %s: %w", c.Name(), err)
 		}
 	}
-
 	return snap, nil
 }
 
