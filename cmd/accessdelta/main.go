@@ -251,6 +251,7 @@ func collectCurrent(id, name string, now time.Time) (model.Snapshot, error) {
 		collector.SSHCollector{},
 		collector.ShellCollector{},
 		collector.PersistCollector{},
+		collector.AgentCollector{},
 	}
 	for _, c := range collectors {
 		if err := c.Collect(home, &snap); err != nil {
