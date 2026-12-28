@@ -99,4 +99,4 @@ Found a noisy false positive, a missing AI agent path, or a bug? Open an issue �
 
 ## License
 
-Free, source-available (**noncommercial, no derivatives**). You may use it for free, redistribute unmodified copies, and contribute via Pull Requests on this repository. You may not sell it or take the code to build separate projects. See [LICENSE](LICENSE) for the full text.
+Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE). You are free to use, modify, and redistribute this software—including commercially—as long as you keep the license and copyright notice and release any distributed modifications under GPL-3.0 with the source code available.
