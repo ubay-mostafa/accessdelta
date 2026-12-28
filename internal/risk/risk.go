@@ -371,6 +371,19 @@ func fileRemediation(c diff.Change) string {
 	p := filepath.ToSlash(strings.ToLower(c.Path))
 
 	if c.Kind == diff.KindAdded {
+		if c.After != nil && !c.After.IsSymlink {
+			if bits, ok := parseMode(c.After.Mode); ok && bits&0o002 != 0 {
+				clean := strings.TrimRight(c.Path, "/")
+				switch {
+				case isSensitiveDirPath(clean):
+					return fmt.Sprintf("ls -la %s  # inspect first; remove if unauthorized, otherwise chmod 700 %s", q, q)
+				case isSensitiveFile(clean):
+					return fmt.Sprintf("ls -la %s  # inspect first; remove if unauthorized, otherwise chmod 600 %s", q, q)
+				case isShellFile(clean):
+					return fmt.Sprintf("ls -la %s  # inspect first; remove if unauthorized, otherwise chmod 644 %s", q, q)
+				}
+			}
+		}
 		return fmt.Sprintf("ls -la %s  # inspect; remove only if unauthorized", q)
 	}
 	if c.Kind == diff.KindRemoved {

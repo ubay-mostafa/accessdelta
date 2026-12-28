@@ -9,6 +9,86 @@ import (
 	"github.com/ubay-mostafa/accessdelta/internal/model"
 )
 
+func TestAddedWorldWritableRemediation(t *testing.T) {
+	cases := []struct {
+		name    string
+		path    string
+		mode    string
+		symlink bool
+		want    []string
+		notWant string
+	}{
+		{
+			name: "sensitive file suggests chmod 600",
+			path: "/home/u/.ssh/authorized_keys",
+			mode: "0666",
+			want: []string{"ls -la", "inspect first", "chmod 600 '/home/u/.ssh/authorized_keys'"},
+		},
+		{
+			name:    "sensitive directory suggests chmod 700",
+			path:    "/home/u/.ssh",
+			mode:    "0777",
+			want:    []string{"inspect first", "chmod 700 '/home/u/.ssh'"},
+			notWant: "chmod 600",
+		},
+		{
+			name:    "sensitive directory with trailing slash suggests chmod 700",
+			path:    "/home/u/.aws/",
+			mode:    "0777",
+			want:    []string{"chmod 700 '/home/u/.aws/'"},
+			notWant: "chmod 600",
+		},
+		{
+			name:    "shell startup file suggests chmod 644",
+			path:    "/home/u/.bashrc",
+			mode:    "0666",
+			want:    []string{"inspect first", "chmod 644 '/home/u/.bashrc'"},
+			notWant: "chmod 600",
+		},
+		{
+			name:    "tight added sensitive file keeps plain inspect hint",
+			path:    "/home/u/.ssh/authorized_keys",
+			mode:    "0600",
+			want:    []string{"ls -la '/home/u/.ssh/authorized_keys'  # inspect; remove only if unauthorized"},
+			notWant: "chmod",
+		},
+		{
+			name:    "world-writable symlink keeps plain inspect hint",
+			path:    "/home/u/.ssh/config",
+			mode:    "0777",
+			symlink: true,
+			want:    []string{"ls -la '/home/u/.ssh/config'"},
+			notWant: "chmod",
+		},
+		{
+			name:    "world-writable ordinary file keeps plain inspect hint",
+			path:    "/home/u/notes.txt",
+			mode:    "0666",
+			want:    []string{"ls -la '/home/u/notes.txt'"},
+			notWant: "chmod",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := diff.Change{
+				Path:  tc.path,
+				Kind:  diff.KindAdded,
+				After: &model.FileEntry{Mode: tc.mode, IsSymlink: tc.symlink},
+			}
+			rem := fileRemediation(c)
+			for _, want := range tc.want {
+				if !strings.Contains(rem, want) {
+					t.Errorf("remediation = %q, want substring %q", rem, want)
+				}
+			}
+			if tc.notWant != "" && strings.Contains(rem, tc.notWant) {
+				t.Errorf("remediation = %q, did not want substring %q", rem, tc.notWant)
+			}
+		})
+	}
+}
+
 func TestEvaluateRankingAndRemediation(t *testing.T) {
 	fileChanges := []diff.Change{
 		{
