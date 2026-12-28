@@ -53,7 +53,7 @@ sudo mv accessdelta_linux_amd64 /usr/local/bin/accessdelta
 
 **Or build with Go:**
 ```bash
-go install [github.com/ubay-mostafa/accessdelta/cmd/accessdelta@latest](https://github.com/ubay-mostafa/accessdelta/cmd/accessdelta@latest)
+go install github.com/ubay-mostafa/accessdelta/cmd/accessdelta@latest
 ```
 
 ## How to use it
@@ -78,7 +78,7 @@ Want to store snapshots somewhere safer (like a USB drive or read-only mount)? A
 ## What it checks today
 
 - **SSH:** `~/.ssh/authorized_keys` (fingerprints, key options like `command=`), `~/.ssh/config` (`ProxyCommand`, `LocalCommand`, `ForwardAgent`, `Include`, `Match ... exec`, forwards)
-- **Cloud credential files (metadata only):** `~/.aws/*`, `~/.config/gcloud/*`, `~/.azure`, `~/.kube/config`, `~/.config/gh/hosts.yml` — never reads contents, only tracks existence, permissions, symlinks, and hashes
+- **Cloud credential files (metadata only):** `~/.aws/*`, `~/.config/gcloud/*`, `~/.azure`, `~/.kube/config`, `~/.config/gh/hosts.yml`, never reads contents, only tracks existence, permissions, symlinks, and hashes
 - **Shell startup:** `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zshenv` (download-and-run lines, base64 exec, `PATH` changes, aliased `sudo`/`ssh`/`git`, risky env var names)
 - **Background persistence:** your user `crontab -l` and `~/.config/systemd/user/` units, drop-ins, and symlinks
 - **AI agent configs:** MCP servers, hooks, command settings, and env var *names* for Claude Code, Cursor, VS Code, Gemini CLI, and Antigravity
@@ -95,8 +95,8 @@ Want to store snapshots somewhere safer (like a USB drive or read-only mount)? A
 
 ## Contributing & Feedback
 
-Found a noisy false positive, a missing AI agent path, or a bug? Open an issue — real-world reports are the biggest help right now. Check the `good first issue` and `help wanted` labels if you'd like to send a Pull Request.
+Found a noisy false positive, a missing AI agent path, or a bug? Open an issue. Real world reports are the biggest help right now. Check the `good first issue` and `help wanted` labels if you'd like to send a Pull Request.
 
 ## License
 
-Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE). You are free to use, modify, and redistribute this software—including commercially—as long as you keep the license and copyright notice and release any distributed modifications under GPL-3.0 with the source code available.
+Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
