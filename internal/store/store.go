@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/ubay-mostafa/accessdelta/internal/model"
 )
+
+const maxSnapshotBytes = 32 << 20 // 32 MiB cap to prevent DoS on oversized state files.
 
 // DefaultDir returns the default snapshot storage directory.
 func DefaultDir() (string, error) {
@@ -95,9 +98,29 @@ func Load(dir, id string) (model.Snapshot, error) {
 		return model.Snapshot{}, fmt.Errorf("snapshot %q is not a regular file", id)
 	}
 
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return model.Snapshot{}, err
+	}
+	defer f.Close()
+
+	fInfo, err := f.Stat()
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	if !os.SameFile(info, fInfo) || !fInfo.Mode().IsRegular() {
+		return model.Snapshot{}, fmt.Errorf("snapshot %q changed while loading", id)
+	}
+	if fInfo.Size() > maxSnapshotBytes {
+		return model.Snapshot{}, fmt.Errorf("snapshot %q exceeds max size (%d bytes)", id, maxSnapshotBytes)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(f, maxSnapshotBytes+1))
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	if int64(len(data)) > maxSnapshotBytes {
+		return model.Snapshot{}, fmt.Errorf("snapshot %q exceeds max size (%d bytes)", id, maxSnapshotBytes)
 	}
 
 	var snap model.Snapshot
@@ -114,22 +137,6 @@ func Load(dir, id string) (model.Snapshot, error) {
 		snap.Items = map[string]model.Item{}
 	}
 	return snap, nil
-}
-
-// validID allows only ASCII letters, digits, '-' and '_' (blocks ../ and separators).
-func validID(id string) bool {
-	if len(id) == 0 || len(id) > 64 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-		isDigit := c >= '0' && c <= '9'
-		if !isAlpha && !isDigit && c != '-' && c != '_' {
-			return false
-		}
-	}
-	return true
 }
 
 // List loads all snapshots in dir and returns them newest-first.
@@ -164,4 +171,20 @@ func List(dir string) ([]model.Snapshot, error) {
 		return strings.Compare(b.ID, a.ID)
 	})
 	return snaps, nil
+}
+
+// validID allows only ASCII letters, digits, '-' and '_' (blocks ../ and separators).
+func validID(id string) bool {
+	if len(id) == 0 || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		if !isAlpha && !isDigit && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
 }

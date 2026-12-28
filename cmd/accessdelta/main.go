@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -13,10 +14,19 @@ import (
 	"github.com/ubay-mostafa/accessdelta/internal/collector"
 	"github.com/ubay-mostafa/accessdelta/internal/diff"
 	"github.com/ubay-mostafa/accessdelta/internal/model"
+	"github.com/ubay-mostafa/accessdelta/internal/risk"
 	"github.com/ubay-mostafa/accessdelta/internal/store"
 )
 
-const version = "0.0.1"
+const version = "0.1.0"
+
+type exitCodeError struct {
+	code int
+}
+
+func (e exitCodeError) Error() string {
+	return fmt.Sprintf("exit status %d", e.code)
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -42,6 +52,10 @@ func main() {
 	}
 
 	if err != nil {
+		var exitErr exitCodeError
+		if errors.As(err, &exitErr) {
+			os.Exit(exitErr.code)
+		}
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
@@ -105,9 +119,9 @@ func runList(args []string) error {
 
 	for _, s := range snaps {
 		if s.Name != "" {
-			fmt.Printf("%s  %s  %d files  %q\n", s.ID, s.CreatedAt.Format(time.RFC3339), len(s.Files), s.Name)
+			fmt.Printf("%s  %s  %d files  %d items  %q\n", s.ID, s.CreatedAt.Format(time.RFC3339), len(s.Files), len(s.Items), s.Name)
 		} else {
-			fmt.Printf("%s  %s  %d files\n", s.ID, s.CreatedAt.Format(time.RFC3339), len(s.Files))
+			fmt.Printf("%s  %s  %d files  %d items\n", s.ID, s.CreatedAt.Format(time.RFC3339), len(s.Files), len(s.Items))
 		}
 	}
 	return nil
@@ -144,11 +158,21 @@ func runDiff(args []string) error {
 	fs := flag.NewFlagSet("diff", flag.ExitOnError)
 	stateDir := fs.String("state", "", "directory to store snapshots")
 	against := fs.String("against", "", "snapshot id to compare against (default: latest)")
-	asJSON := fs.Bool("json", false, "output changes as JSON")
+	asJSON := fs.Bool("json", false, "output ranked findings as JSON")
+	failOn := fs.String("fail-on", "", "exit with status 2 if any finding meets severity (info|low|medium|high|critical)")
 	_ = fs.Parse(args)
 
 	if fs.NArg() != 0 {
-		return fmt.Errorf("usage: accessdelta diff [--against id] [--json] [--state dir]")
+		return fmt.Errorf("usage: accessdelta diff [--against id] [--json] [--fail-on level] [--state dir]")
+	}
+
+	var threshold risk.Severity
+	if *failOn != "" {
+		parsed, err := risk.ParseSeverity(*failOn)
+		if err != nil {
+			return err
+		}
+		threshold = parsed
 	}
 
 	dir, err := resolveStateDir(*stateDir)
@@ -168,52 +192,48 @@ func runDiff(args []string) error {
 
 	fileChanges := diff.Compare(before, after)
 	itemChanges := diff.CompareItems(before, after)
+	findings := risk.Evaluate(fileChanges, itemChanges)
 
 	if *asJSON {
 		payload := struct {
-			Files []diff.Change     `json:"files"`
-			Items []diff.ItemChange `json:"items"`
+			Baseline    string         `json:"baseline"`
+			ToolVersion string         `json:"tool_version"`
+			Findings    []risk.Finding `json:"findings"`
 		}{
-			Files: fileChanges,
-			Items: itemChanges,
+			Baseline:    before.ID,
+			ToolVersion: version,
+			Findings:    findings,
 		}
 		out, err := json.MarshalIndent(payload, "", "  ")
 		if err != nil {
 			return fmt.Errorf("format diff: %w", err)
 		}
 		fmt.Println(string(out))
-		return nil
-	}
-
-	total := len(fileChanges) + len(itemChanges)
-	if total == 0 {
+	} else if len(findings) == 0 {
 		fmt.Printf("no changes detected since %s\n", before.ID)
-		return nil
+	} else {
+		fmt.Printf("%d finding(s) since %s:\n\n", len(findings), before.ID)
+		for _, f := range findings {
+			printFinding(f)
+		}
 	}
 
-	fmt.Printf("%d change(s) since %s:\n", total, before.ID)
-	for _, c := range fileChanges {
-		printChange(c)
-	}
-	for _, c := range itemChanges {
-		printItemChange(c)
+	if risk.ShouldFail(findings, threshold) {
+		return exitCodeError{code: 2}
 	}
 	return nil
 }
 
-func printItemChange(c diff.ItemChange) {
-	switch c.Kind {
-	case diff.KindAdded:
-		fmt.Printf("+ ADDED     [%s] %q", c.After.Category, c.After.Summary)
-		if len(c.After.Flags) > 0 {
-			fmt.Printf(" flags=%v", c.After.Flags)
-		}
-		fmt.Println()
-	case diff.KindRemoved:
-		fmt.Printf("- REMOVED   [%s] %q\n", c.Before.Category, c.Before.Summary)
-	case diff.KindModified:
-		fmt.Printf("~ MODIFIED  [%s] %q -> %q\n", c.After.Category, c.Before.Summary, c.After.Summary)
+func printFinding(f risk.Finding) {
+	fmt.Printf("[%-8s] %-8s [%s] %q\n", f.Severity, strings.ToUpper(string(f.Kind)), f.Category, f.Title)
+	fmt.Printf("           Target: %q\n", f.Target)
+	if len(f.Reasons) > 0 {
+		fmt.Printf("           Why:    %s\n", strings.Join(f.Reasons, "; "))
 	}
+	if f.Remediation != "" {
+		fmt.Printf("           Fix:    %s\n", f.Remediation)
+	}
+	fmt.Println()
 }
 
 func loadBaseline(dir, against string) (model.Snapshot, error) {
@@ -259,40 +279,6 @@ func collectCurrent(id, name string, now time.Time) (model.Snapshot, error) {
 		}
 	}
 	return snap, nil
-}
-
-func printChange(c diff.Change) {
-	switch c.Kind {
-	case diff.KindAdded:
-		if c.After.IsSymlink {
-			fmt.Printf("+ ADDED     %q (mode %s, symlink -> %q)\n", c.Path, c.After.Mode, c.After.SymlinkTarget)
-		} else {
-			fmt.Printf("+ ADDED     %q (mode %s)\n", c.Path, c.After.Mode)
-		}
-	case diff.KindRemoved:
-		fmt.Printf("- REMOVED   %q (was mode %s)\n", c.Path, c.Before.Mode)
-	case diff.KindModified:
-		details := []string{}
-		if c.ContentChanged {
-			details = append(details, "content changed")
-		}
-		if c.PermissionLoosened {
-			details = append(details, fmt.Sprintf("permission LOOSENED %s -> %s", c.Before.Mode, c.After.Mode))
-		} else if c.ModeChanged {
-			details = append(details, fmt.Sprintf("mode %s -> %s", c.Before.Mode, c.After.Mode))
-		}
-		if c.SymlinkChanged {
-			switch {
-			case !c.Before.IsSymlink && c.After.IsSymlink:
-				details = append(details, fmt.Sprintf("replaced with symlink -> %q", c.After.SymlinkTarget))
-			case c.Before.IsSymlink && !c.After.IsSymlink:
-				details = append(details, "symlink replaced with regular file/dir")
-			default:
-				details = append(details, fmt.Sprintf("symlink target %q -> %q", c.Before.SymlinkTarget, c.After.SymlinkTarget))
-			}
-		}
-		fmt.Printf("~ MODIFIED  %q (%s)\n", c.Path, strings.Join(details, ", "))
-	}
 }
 
 func resolveStateDir(override string) (string, error) {
