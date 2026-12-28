@@ -65,6 +65,57 @@ func Compare(before, after model.Snapshot) []Change {
 	return changes
 }
 
+// ItemChange represents one difference for a structured snapshot item.
+type ItemChange struct {
+	Key    string      `json:"key"`
+	Kind   Kind        `json:"kind"`
+	Before *model.Item `json:"before,omitempty"`
+	After  *model.Item `json:"after,omitempty"`
+}
+
+// CompareItems diffs structured items across two snapshots and returns changes sorted by key.
+func CompareItems(before, after model.Snapshot) []ItemChange {
+	changes := []ItemChange{}
+
+	for key, afterItem := range after.Items {
+		beforeItem, existed := before.Items[key]
+		if !existed {
+			changes = append(changes, ItemChange{
+				Key:   key,
+				Kind:  KindAdded,
+				After: &afterItem,
+			})
+			continue
+		}
+		if beforeItem.Category != afterItem.Category ||
+			beforeItem.Summary != afterItem.Summary ||
+			beforeItem.SHA256 != afterItem.SHA256 ||
+			!slices.Equal(beforeItem.Flags, afterItem.Flags) {
+			changes = append(changes, ItemChange{
+				Key:    key,
+				Kind:   KindModified,
+				Before: &beforeItem,
+				After:  &afterItem,
+			})
+		}
+	}
+
+	for key, beforeItem := range before.Items {
+		if _, exists := after.Items[key]; !exists {
+			changes = append(changes, ItemChange{
+				Key:    key,
+				Kind:   KindRemoved,
+				Before: &beforeItem,
+			})
+		}
+	}
+
+	slices.SortFunc(changes, func(a, b ItemChange) int {
+		return strings.Compare(a.Key, b.Key)
+	})
+	return changes
+}
+
 func compareEntry(path string, before, after model.FileEntry) *Change {
 	contentChanged := before.SHA256 != after.SHA256
 	modeChanged := before.Mode != after.Mode

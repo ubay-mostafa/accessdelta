@@ -138,3 +138,46 @@ func formatMode(m os.FileMode) string {
 	}
 	return fmt.Sprintf("%04o", bits)
 }
+
+var (
+	errNotRegular = errors.New("not a regular file")
+	errOversized  = errors.New("file exceeds max parse size")
+)
+
+func readRegularFile(path string, maxBytes int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	fInfo, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(info, fInfo) || !fInfo.Mode().IsRegular() {
+		return nil, fmt.Errorf("file changed while scanning")
+	}
+
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, errOversized
+	}
+	return data, nil
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}

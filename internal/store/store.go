@@ -110,6 +110,9 @@ func Load(dir, id string) (model.Snapshot, error) {
 	if snap.Files == nil {
 		snap.Files = map[string]model.FileEntry{}
 	}
+	if snap.Items == nil {
+		snap.Items = map[string]model.Item{}
+	}
 	return snap, nil
 }
 

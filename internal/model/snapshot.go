@@ -24,4 +24,13 @@ type Snapshot struct {
 	CreatedAt     time.Time            `json:"created_at"`
 	ToolVersion   string               `json:"tool_version"`
 	Files         map[string]FileEntry `json:"files"`
+	Items         map[string]Item      `json:"items,omitempty"`
+}
+
+// Item stores one redacted, structured finding (SSH key, directive, shell flag, cron, unit, MCP, hook).
+type Item struct {
+	Category string   `json:"category"`
+	Summary  string   `json:"summary"`
+	SHA256   string   `json:"sha256,omitempty"`
+	Flags    []string `json:"flags,omitempty"`
 }

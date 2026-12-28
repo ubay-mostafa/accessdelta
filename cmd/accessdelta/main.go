@@ -166,10 +166,18 @@ func runDiff(args []string) error {
 		return err
 	}
 
-	changes := diff.Compare(before, after)
+	fileChanges := diff.Compare(before, after)
+	itemChanges := diff.CompareItems(before, after)
 
 	if *asJSON {
-		out, err := json.MarshalIndent(changes, "", "  ")
+		payload := struct {
+			Files []diff.Change     `json:"files"`
+			Items []diff.ItemChange `json:"items"`
+		}{
+			Files: fileChanges,
+			Items: itemChanges,
+		}
+		out, err := json.MarshalIndent(payload, "", "  ")
 		if err != nil {
 			return fmt.Errorf("format diff: %w", err)
 		}
@@ -177,16 +185,35 @@ func runDiff(args []string) error {
 		return nil
 	}
 
-	if len(changes) == 0 {
+	total := len(fileChanges) + len(itemChanges)
+	if total == 0 {
 		fmt.Printf("no changes detected since %s\n", before.ID)
 		return nil
 	}
 
-	fmt.Printf("%d change(s) since %s:\n", len(changes), before.ID)
-	for _, c := range changes {
+	fmt.Printf("%d change(s) since %s:\n", total, before.ID)
+	for _, c := range fileChanges {
 		printChange(c)
 	}
+	for _, c := range itemChanges {
+		printItemChange(c)
+	}
 	return nil
+}
+
+func printItemChange(c diff.ItemChange) {
+	switch c.Kind {
+	case diff.KindAdded:
+		fmt.Printf("+ ADDED     [%s] %q", c.After.Category, c.After.Summary)
+		if len(c.After.Flags) > 0 {
+			fmt.Printf(" flags=%v", c.After.Flags)
+		}
+		fmt.Println()
+	case diff.KindRemoved:
+		fmt.Printf("- REMOVED   [%s] %q\n", c.Before.Category, c.Before.Summary)
+	case diff.KindModified:
+		fmt.Printf("~ MODIFIED  [%s] %q -> %q\n", c.After.Category, c.Before.Summary, c.After.Summary)
+	}
 }
 
 func loadBaseline(dir, against string) (model.Snapshot, error) {
@@ -216,16 +243,20 @@ func collectCurrent(id, name string, now time.Time) (model.Snapshot, error) {
 		CreatedAt:     now,
 		ToolVersion:   version,
 		Files:         map[string]model.FileEntry{},
+		Items:         map[string]model.Item{},
 	}
 
 	collectors := []collector.Collector{
 		collector.FileCollector{},
+		collector.SSHCollector{},
+		collector.ShellCollector{},
 	}
 	for _, c := range collectors {
 		if err := c.Collect(home, &snap); err != nil {
 			return model.Snapshot{}, fmt.Errorf("collector %s: %w", c.Name(), err)
 		}
 	}
+
 	return snap, nil
 }
 
