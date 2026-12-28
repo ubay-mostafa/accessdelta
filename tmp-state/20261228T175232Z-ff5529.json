@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "20261228T175232Z-ff5529",
+  "name": "with-files",
+  "created_at": "2026-12-28T17:52:32.0640744Z",
+  "tool_version": "0.0.1",
+  "files": {
+    "C:\\Users\\UBAY\\.ssh": {
+      "mode": "0777",
+      "is_symlink": false,
+      "size": 4096,
+      "mod_time": "2026-12-11T08:47:42.98177Z"
+    },
+    "C:\\Users\\UBAY\\.ssh\\config": {
+      "mode": "0666",
+      "is_symlink": false,
+      "size": 235,
+      "mod_time": "2026-09-27T09:16:24.1269195Z",
+      "sha256": "9f88c22e84f84238fea66371bab35afe612ee9e872133cac33d9165c4388f84e"
+    }
+  }
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/ubay-mostafa/accessdelta/internal/collector"
 	"github.com/ubay-mostafa/accessdelta/internal/model"
 	"github.com/ubay-mostafa/accessdelta/internal/store"
 )
@@ -59,6 +60,11 @@ func runSnap(args []string) error {
 		return err
 	}
 
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("find home dir: %w", err)
+	}
+
 	now := time.Now().UTC()
 	id, err := newSnapshotID(now)
 	if err != nil {
@@ -72,6 +78,15 @@ func runSnap(args []string) error {
 		CreatedAt:     now,
 		ToolVersion:   version,
 		Files:         map[string]model.FileEntry{},
+	}
+
+	collectors := []collector.Collector{
+		collector.FileCollector{},
+	}
+	for _, c := range collectors {
+		if err := c.Collect(home, &snap); err != nil {
+			return fmt.Errorf("collector %s: %w", c.Name(), err)
+		}
 	}
 
 	if err := store.Save(dir, snap); err != nil {
