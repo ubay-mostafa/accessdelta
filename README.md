@@ -9,7 +9,7 @@ AI coding agents run with your permissions. They can edit files outside your pro
 - **No secrets saved:** it never stores passwords, tokens, raw hook commands, or file contents — only metadata, fingerprints, file hashes, and env variable *names*.
 - **One small binary:** written in pure Go with zero external dependencies.
 
-*(Currently built for **Linux**. macOS and Windows are planned — help wanted in Issues!)*
+*(Currently built for **Linux**. macOS and Windows are planned. Help wanted in Issues!)*
 
 ## Example
 
