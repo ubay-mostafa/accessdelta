@@ -18,7 +18,7 @@ import (
 	"github.com/ubay-mostafa/accessdelta/internal/store"
 )
 
-const version = "0.1.0"
+var version = "1.0.1"
 
 type exitCodeError struct {
 	code int
