@@ -12,8 +12,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # Security best practice: replace <TAG_OR_FULL_COMMIT_SHA> with the current
-      # release SHA of actions/checkout and actions/setup-go from GitHub.
+      
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
