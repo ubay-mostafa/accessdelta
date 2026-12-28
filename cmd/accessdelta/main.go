@@ -7,9 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ubay-mostafa/accessdelta/internal/collector"
+	"github.com/ubay-mostafa/accessdelta/internal/diff"
 	"github.com/ubay-mostafa/accessdelta/internal/model"
 	"github.com/ubay-mostafa/accessdelta/internal/store"
 )
@@ -33,7 +35,7 @@ func main() {
 	case "show":
 		err = runShow(os.Args[2:])
 	case "diff":
-		fmt.Println("diff: not implemented yet")
+		err = runDiff(os.Args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %q\n", os.Args[1])
 		os.Exit(1)
@@ -60,33 +62,15 @@ func runSnap(args []string) error {
 		return err
 	}
 
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("find home dir: %w", err)
-	}
-
 	now := time.Now().UTC()
 	id, err := newSnapshotID(now)
 	if err != nil {
 		return fmt.Errorf("generate snapshot id: %w", err)
 	}
 
-	snap := model.Snapshot{
-		SchemaVersion: model.SchemaVersion,
-		ID:            id,
-		Name:          *name,
-		CreatedAt:     now,
-		ToolVersion:   version,
-		Files:         map[string]model.FileEntry{},
-	}
-
-	collectors := []collector.Collector{
-		collector.FileCollector{},
-	}
-	for _, c := range collectors {
-		if err := c.Collect(home, &snap); err != nil {
-			return fmt.Errorf("collector %s: %w", c.Name(), err)
-		}
+	snap, err := collectCurrent(id, *name, now)
+	if err != nil {
+		return err
 	}
 
 	if err := store.Save(dir, snap); err != nil {
@@ -154,6 +138,129 @@ func runShow(args []string) error {
 	}
 	fmt.Println(string(out))
 	return nil
+}
+
+func runDiff(args []string) error {
+	fs := flag.NewFlagSet("diff", flag.ExitOnError)
+	stateDir := fs.String("state", "", "directory to store snapshots")
+	against := fs.String("against", "", "snapshot id to compare against (default: latest)")
+	asJSON := fs.Bool("json", false, "output changes as JSON")
+	_ = fs.Parse(args)
+
+	if fs.NArg() != 0 {
+		return fmt.Errorf("usage: accessdelta diff [--against id] [--json] [--state dir]")
+	}
+
+	dir, err := resolveStateDir(*stateDir)
+	if err != nil {
+		return err
+	}
+
+	before, err := loadBaseline(dir, *against)
+	if err != nil {
+		return err
+	}
+
+	after, err := collectCurrent("current", "", time.Now().UTC())
+	if err != nil {
+		return err
+	}
+
+	changes := diff.Compare(before, after)
+
+	if *asJSON {
+		out, err := json.MarshalIndent(changes, "", "  ")
+		if err != nil {
+			return fmt.Errorf("format diff: %w", err)
+		}
+		fmt.Println(string(out))
+		return nil
+	}
+
+	if len(changes) == 0 {
+		fmt.Printf("no changes detected since %s\n", before.ID)
+		return nil
+	}
+
+	fmt.Printf("%d change(s) since %s:\n", len(changes), before.ID)
+	for _, c := range changes {
+		printChange(c)
+	}
+	return nil
+}
+
+func loadBaseline(dir, against string) (model.Snapshot, error) {
+	if against != "" {
+		return store.Load(dir, against)
+	}
+	snaps, err := store.List(dir)
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	if len(snaps) == 0 {
+		return model.Snapshot{}, fmt.Errorf("no snapshots found; run 'accessdelta snap' first")
+	}
+	return snaps[0], nil
+}
+
+func collectCurrent(id, name string, now time.Time) (model.Snapshot, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return model.Snapshot{}, fmt.Errorf("find home dir: %w", err)
+	}
+
+	snap := model.Snapshot{
+		SchemaVersion: model.SchemaVersion,
+		ID:            id,
+		Name:          name,
+		CreatedAt:     now,
+		ToolVersion:   version,
+		Files:         map[string]model.FileEntry{},
+	}
+
+	collectors := []collector.Collector{
+		collector.FileCollector{},
+	}
+	for _, c := range collectors {
+		if err := c.Collect(home, &snap); err != nil {
+			return model.Snapshot{}, fmt.Errorf("collector %s: %w", c.Name(), err)
+		}
+	}
+	return snap, nil
+}
+
+func printChange(c diff.Change) {
+	switch c.Kind {
+	case diff.KindAdded:
+		if c.After.IsSymlink {
+			fmt.Printf("+ ADDED     %q (mode %s, symlink -> %q)\n", c.Path, c.After.Mode, c.After.SymlinkTarget)
+		} else {
+			fmt.Printf("+ ADDED     %q (mode %s)\n", c.Path, c.After.Mode)
+		}
+	case diff.KindRemoved:
+		fmt.Printf("- REMOVED   %q (was mode %s)\n", c.Path, c.Before.Mode)
+	case diff.KindModified:
+		details := []string{}
+		if c.ContentChanged {
+			details = append(details, "content changed")
+		}
+		if c.PermissionLoosened {
+			details = append(details, fmt.Sprintf("permission LOOSENED %s -> %s", c.Before.Mode, c.After.Mode))
+		} else if c.ModeChanged {
+			details = append(details, fmt.Sprintf("mode %s -> %s", c.Before.Mode, c.After.Mode))
+		}
+		if c.SymlinkChanged {
+			switch {
+			case !c.Before.IsSymlink && c.After.IsSymlink:
+				details = append(details, fmt.Sprintf("replaced with symlink -> %q", c.After.SymlinkTarget))
+			case c.Before.IsSymlink && !c.After.IsSymlink:
+				details = append(details, "symlink replaced with regular file/dir")
+			default:
+				details = append(details, fmt.Sprintf("symlink target %q -> %q", c.Before.SymlinkTarget, c.After.SymlinkTarget))
+			}
+		}
+		fmt.Printf("~ MODIFIED  %q (%s)\n", c.Path, strings.Join(details, ", "))
+	}
 }
 
 func resolveStateDir(override string) (string, error) {
