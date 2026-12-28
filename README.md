@@ -11,6 +11,8 @@ AI coding agents run with your permissions. They can edit files outside your pro
 
 *(Currently built for **Linux**. macOS and Windows are planned. Help wanted in Issues!)*
 
+![Demo showing accessdelta snap, simulated SSH and Claude hook changes, and redacted diff findings](assets/demo.gif)
+
 ## Example
 
 ```text
