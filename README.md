@@ -2,6 +2,7 @@
 
 AI coding agents run with your permissions. They can edit files outside your project, add SSH keys, drop startup commands, or register new hooks and `git diff` won't show any of it.
 
+**accessdelta** is safety net for YOLO mode.
 **accessdelta** fixes that in two commands: take a snapshot before a coding session, and run a diff after. It tells you what changed about who can access your machine or what runs automatically, ranked by risk.
 
 - **Offline:** no cloud, no accounts, no API keys, nothing leaves your computer.
